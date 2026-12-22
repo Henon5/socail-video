@@ -1,0 +1,80 @@
+name: Live Director (Windows smoke test)
+
+# Builds LiveDirector.exe and drives a real OBS Studio on the runner:
+# scenes, a screenshot through GetSourceScreenshot, and a stream to a local RTMP receiver.
+# The phone camera / DroidCam and TikTok itself can only be tried on the seller's own PC.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "live_director/**"
+      - ".github/workflows/live-director-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r live_director/requirements.txt "pyinstaller==6.22.3" pillow imageio-ffmpeg
+
+      - name: Download OBS Studio 33.0.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = "$env:RUNNER_TEMP\obs.zip"
+          Invoke-WebRequest "https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP\obsdl" -Force
+          $exe = Get-ChildItem -Recurse "$env:RUNNER_TEMP\obsdl" -Filter obs64.exe | Select-Object -First 1
+          if (-not $exe) { throw "obs64.exe not found in the OBS zip" }
+          $root = $exe.Directory.Parent.Parent.FullName
+          $dest = "$env:ProgramFiles\obs-studio"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item "$root\*" $dest -Recurse -Force
+          Get-Item "$dest\bin\64bit\obs64.exe" | Select-Object FullName, Length
+
+      - name: Seed OBS config (no first-run wizard, no crash prompt)
+        shell: pwsh
+        run: |
+          $cfg = "$env:APPDATA\obs-studio"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          Set-Content "$cfg\global.ini" "[General]`r`nLastVersion=1`r`n"
+          Set-Content "$cfg\user.ini" "[General]`r`nFirstRun=true`r`n"
+
+      - name: Build LiveDirector.exe
+        working-directory: live_director
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name LiveDirector app.py
+          if (-not (Test-Path "dist\LiveDirector.exe")) { throw "LiveDirector.exe was not built" }
+          Get-Item "dist\LiveDirector.exe" | Select-Object FullName, Length
+
+      - name: Drive OBS (scenes, screenshot, stream to a local receiver)
+        run: python live_director/smoke_windows.py smoke-out
+
+      - name: Stop OBS
+        if: always()
+        shell: pwsh
+        run: |
+          taskkill /IM obs64.exe /F
+          exit 0
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-director-smoke
+          path: |
+            smoke-out/*.png
+            smoke-out/*.flv
+            live_director/dist/LiveDirector.exe
+          if-no-files-found: warn
