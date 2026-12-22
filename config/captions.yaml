@@ -1,0 +1,16 @@
+# config/captions.yaml
+# Per-platform caption / ticker templates.
+# Placeholders: {caption} {title} {asset_id} {date} {tags}
+# Keep under each platform's caption limit — verify limits in docs/API_CONSTRAINTS.md.
+
+facebook:
+  feed:  "{caption}"
+  reels: "{caption}"
+
+tiktok:
+  default: "{caption} {tags}"
+  tags: "#fyp #viral"
+
+ticker:
+  # Bottom ticker text. Static unless mode=ass with scroll timing.
+  default: "{title} — {date}"

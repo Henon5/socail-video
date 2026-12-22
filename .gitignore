@@ -1,0 +1,15 @@
+.env
+/assets/*
+/logs/*
+*.db
+*.db-wal
+*.db-shm
+__pycache__
+.venv/
+*.egg-info/
+
+build/
+dist/
+vendor/ffmpeg/ffmpeg.exe
+vendor/ffmpeg/ffprobe.exe
+vendor/ffmpeg/_download.*
