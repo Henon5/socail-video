@@ -48,7 +48,8 @@ jobs:
         run: |
           $cfg = "$env:APPDATA\obs-studio"
           New-Item -ItemType Directory -Force $cfg | Out-Null
-          Set-Content "$cfg\global.ini" "[General]`r`nLastVersion=1`r`n"
+          # 553648131 = MAKE_SEMANTIC_VERSION(33, 0, 3), so no migration path runs.
+          Set-Content "$cfg\global.ini" "[General]`r`nLastVersion=553648131`r`nPre31Migrated=true`r`n"
           Set-Content "$cfg\user.ini" "[General]`r`nFirstRun=true`r`n"
 
       - name: Build LiveDirector.exe

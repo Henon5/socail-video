@@ -2,13 +2,17 @@
 
 Usage: python smoke_windows.py [output-dir]
 OBS is left running (the CI job kills it afterwards). Exits non-zero on the first failure.
+Milestones and failures are also emitted as GitHub Actions annotations when run under Actions.
 """
 from __future__ import annotations
 
 import base64
+import os
+import socket
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -27,18 +31,60 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
+def announce(level: str, text: str) -> None:
+    """Workflow command, readable in the Actions annotations even when the step fails."""
+    say(text)
+    if os.environ.get("GITHUB_ACTIONS"):
+        escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::{level}::{escaped}", flush=True)
+
+
+def obs_log_tail(lines: int = 15) -> str:
+    logs = sorted((Path(os.environ["APPDATA"]) / "obs-studio" / "logs").glob("*.txt"),
+                  key=lambda p: p.stat().st_mtime, reverse=True)
+    if not logs:
+        return "(no OBS log file)"
+    tail = logs[0].read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+    return f"{logs[0].name}:\n" + "\n".join(tail)
+
+
+def probe(port: int) -> str:
+    results = []
+    for family, address in ((socket.AF_INET, ("127.0.0.1", port)), (socket.AF_INET6, ("::1", port))):
+        try:
+            with socket.socket(family) as s:
+                s.settimeout(2)
+                s.connect(address)
+            results.append(f"{address[0]}: open")
+        except OSError as e:
+            results.append(f"{address[0]}: {type(e).__name__}")
+    return ", ".join(results)
+
+
 def connect(deadline_s: float = 120) -> obs.Obs:
-    obs.start()   # also switches OBS's WebSocket server on
+    process = obs.start()   # also switches OBS's WebSocket server on
+    port = obs.server_settings().get("server_port", 4455)
     end = time.time() + deadline_s
+    probed = False
     while time.time() < end:
+        code = process.poll()
+        if code is not None:
+            announce("error", f"OBS exited with code {code} before its WebSocket server answered.\n{obs_log_tail()}")
+            raise SystemExit(1)
         try:
             connection = obs.Obs()
             break
         except Exception as e:   # OBS is still starting, or its server is not listening yet
             say(f"... {type(e).__name__}: {e}")
+            if not probed and time.time() > end - deadline_s + 30:
+                probed = True
+                announce("warning", f"OBS process alive (pid {process.pid}) but WebSocket not answering; "
+                                     f"port {port} probe: {probe(port)}\n{obs_log_tail(8)}")
             time.sleep(2)
     else:
-        raise SystemExit("FAIL: could not connect to OBS")
+        announce("error", f"Could not connect to OBS within {deadline_s}s; port {port} probe: {probe(port)}\n"
+                          f"{obs_log_tail()}")
+        raise SystemExit(1)
     while True:   # requests are refused with 207 while OBS is still loading
         try:
             connection.scenes()
@@ -50,11 +96,11 @@ def connect(deadline_s: float = 120) -> obs.Obs:
 def main() -> None:
     connection = connect()
     version = connection.call("GetVersion")
-    say(f"PASS connected: OBS {version['obsVersion']}, obs-websocket {version['obsWebSocketVersion']}")
+    announce("notice", f"PASS connected: OBS {version['obsVersion']}, obs-websocket {version['obsWebSocketVersion']}")
 
     try:
         connection.setup()
-        say("PASS dedicated 'Live Director' profile and scene collection")
+        announce("notice", "PASS dedicated 'Live Director' profile and scene collection")
     except Exception as e:   # the smoke test can carry on in whatever layout OBS has
         say(f"WARN setup(): {type(e).__name__}: {e}")
 
@@ -75,7 +121,7 @@ def main() -> None:
     png = OUT / "scene.png"
     png.write_bytes(base64.b64decode(shot["imageData"].split(",", 1)[1]))
     with Image.open(png) as opened:
-        say(f"PASS picture scene on air, screenshot {opened.size} -> {png}")
+        announce("notice", f"PASS picture scene on air, screenshot {opened.size} -> {png}")
         if opened.size != (1080, 1920):
             say(f"WARN screenshot is {opened.size}, expected the 1080x1920 canvas")
 
@@ -98,7 +144,7 @@ def main() -> None:
                 time.sleep(0.5)
         if not sending:
             raise SystemExit("FAIL OBS never started sending")
-        say("PASS OBS sending to the local RTMP receiver")
+        announce("notice", "PASS OBS sending to the local RTMP receiver")
         time.sleep(6)
         connection.stop_stream()
         time.sleep(1)
@@ -110,11 +156,19 @@ def main() -> None:
     log.close()
 
     size = flv.stat().st_size if flv.exists() else 0
-    say(f"PASS receiver recorded {flv} ({size} bytes)" if size > 100_000 else f"FAIL receiver got only {size} bytes")
-    if size <= 100_000:
+    if size > 100_000:
+        announce("notice", f"PASS receiver recorded {flv} ({size} bytes)")
+        announce("notice", "SMOKE TEST PASS")
+    else:
+        announce("error", f"FAIL receiver got only {size} bytes")
         raise SystemExit(1)
-    say("SMOKE TEST PASS")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        announce("error", "FAIL smoke test crashed:\n" + "\n".join(traceback.format_exc().splitlines()[-12:]))
+        raise SystemExit(1)
