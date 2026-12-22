@@ -117,6 +117,7 @@ def main() -> None:
 
     connection.add_picture(str(picture), over_camera=False)
     connection.show("test product")
+    time.sleep(1)   # let OBS render the new scene at least once
     shot = connection.call("GetSourceScreenshot", sourceName="test product", imageFormat="png")
     png = OUT / "scene.png"
     png.write_bytes(base64.b64decode(shot["imageData"].split(",", 1)[1]))

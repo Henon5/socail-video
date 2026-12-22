@@ -259,9 +259,16 @@ class Obs:
                              inputSettings=settings)["sceneItemId"]
             self._place(scene, item, **place)
             if kind == "image_source":
-                size = self.call("GetSceneItemTransform", sceneName=scene, sceneItemId=item)["sceneItemTransform"]
-                if not size["sourceWidth"]:
-                    raise Problem(f"OBS can't open {Path(settings['file']).name}. Save it as JPG or PNG and try again.")
+                # OBS reports a width of 0 until the picture has been decoded and rendered once.
+                deadline = time.monotonic() + 5
+                while True:
+                    size = self.call("GetSceneItemTransform", sceneName=scene, sceneItemId=item)["sceneItemTransform"]
+                    if size["sourceWidth"]:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise Problem(f"OBS can't open {Path(settings['file']).name}. "
+                                      "Save it as JPG or PNG and try again.")
+                    time.sleep(0.25)
         except Problem:
             self.call("RemoveScene", sceneName=scene)
             raise
