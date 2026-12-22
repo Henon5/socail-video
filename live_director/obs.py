@@ -289,13 +289,15 @@ class Obs:
     def add_picture(self, file: str, over_camera: bool = False) -> None:
         if over_camera and CAMERA not in self.scenes()[0]:
             raise Problem(f"There is no scene called “{CAMERA}” to put the picture over. Add the phone camera first.")
-        self._add(Path(file).stem, "image_source", {"file": file},
+        # OBS resolves relative paths from its own folder, not ours: always hand it an absolute path.
+        self._add(Path(file).stem, "image_source", {"file": str(Path(file).resolve())},
                   behind=CAMERA if over_camera else "", box=INSET if over_camera else FULL)
 
     def add_video(self, file: str, loop: bool = False) -> None:
         # Holding the last frame avoids a black flash before the next scene.
         self._add(Path(file).stem, "ffmpeg_source",
-                  {"local_file": file, "looping": loop, "clear_on_media_end": False}, turn=video_turn(file))
+                  {"local_file": str(Path(file).resolve()), "looping": loop, "clear_on_media_end": False},
+                  turn=video_turn(file))
 
     def add_camera(self) -> None:
         if DROIDCAM not in self.call("GetInputKindList")["inputKinds"]:
