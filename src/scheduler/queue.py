@@ -80,8 +80,7 @@ def run_due_jobs(cfg: Config, publishers: dict[str, Publisher]) -> tuple[int, in
                     "UPDATE jobs SET status='running', updated_at=CURRENT_TIMESTAMP WHERE id=?",
                     (jid,),
                 )
-                if attempts == 0:
-                    transition(conn, tid, "publishing")
+                transition(conn, tid, "publishing")
 
             # Fetch caption from config (v1: template only, no per-asset metadata)
             caption_template = cfg.captions.get(platform, {}).get("default", "") \

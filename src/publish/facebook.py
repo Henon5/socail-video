@@ -27,7 +27,7 @@ class FacebookPagePublisher(Publisher):
         page_id: str,
         access_token: str,
         *,
-        api_version: str = "v21.0",
+        api_version: str = "v27.0",
         dry_run: bool = False,
     ) -> None:
         self.page_id = page_id

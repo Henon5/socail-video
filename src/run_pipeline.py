@@ -32,7 +32,7 @@ def _setup_logging(logs_dir: Path) -> None:
     handlers = [
         logging.StreamHandler(sys.stderr),
         logging.handlers.RotatingFileHandler(
-            logs_dir / "pipeline.log", maxBytes=10_000_000, backupCount=5,
+            logs_dir / "pipeline.log", maxBytes=10_000_000, backupCount=5, encoding="utf-8",
         ),
     ]
     logging.basicConfig(

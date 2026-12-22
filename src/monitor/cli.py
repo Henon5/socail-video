@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..config import load_config
-from ..db import connect
+from ..db import connect, init_schema
 
 
 def _fmt(ts: str | None) -> str:
@@ -64,7 +64,7 @@ def cmd_queue(cfg) -> int:
 def cmd_failures(cfg) -> int:
     conn = connect(cfg.db_path)
     rows = conn.execute(
-        "SELECT t.id, t.platform, t.status, t.updated_at, j.last_error, j.attempts "
+        "SELECT t.id, t.platform, t.status, t.updated_at, j.id AS jid, j.last_error, j.attempts "
         "FROM targets t LEFT JOIN jobs j ON j.target_id = t.id "
         "WHERE t.status = 'dead' ORDER BY t.id"
     ).fetchall()
@@ -72,9 +72,9 @@ def cmd_failures(cfg) -> int:
     if not rows:
         print("no dead targets")
         return 0
-    print(f"{'tgt':>4} {'platform':<10} {'att':>3}  error")
+    print(f"{'job':>4} {'tgt':>4} {'platform':<10} {'att':>3}  error")
     for r in rows:
-        print(f"{r['id']:>4} {r['platform']:<10} {r['attempts'] or 0:>3}  "
+        print(f"{r['jid'] or '-':>4} {r['id']:>4} {r['platform']:<10} {r['attempts'] or 0:>3}  "
               f"{(r['last_error'] or '-')[:100]}")
     return 0
 
@@ -139,6 +139,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         print(f"config error: {e}", file=sys.stderr)
         return 1
+
+    conn = connect(cfg.db_path)
+    init_schema(conn)   # so every command works before the first run
+    conn.close()
 
     handlers = {
         "status": lambda: cmd_status(cfg),

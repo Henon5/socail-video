@@ -11,10 +11,16 @@ import yaml
 from src.config import load_config
 from src.db import connect, init_schema
 from src.ingest.watcher import ingest
+from src.process.ffmpeg import probe_video, run_ffprobe_json
 from src.process.pipeline import process_pending
 from src.process.profiles import resolve_profile
 
 PLATFORMS = ("facebook", "tiktok")
+
+# Valid 1x1 PNG
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d4944415478da63f8cfc0f01f00050001ff56c72f0d0000000049454e44ae426082")
 
 
 def _ffmpeg_available() -> bool:
@@ -33,7 +39,7 @@ def _make_mp4(path: Path, color="red", dur=3):
 
 
 @pytest.fixture
-def cfg(tmp_path):
+def cfg(tmp_path, monkeypatch):
     cfg_dir = tmp_path / "config"
     cfg_dir.mkdir()
     (cfg_dir / "profiles.yaml").write_text(yaml.dump({
@@ -55,12 +61,13 @@ def cfg(tmp_path):
     }))
     (cfg_dir / "fonts").mkdir()
     (cfg_dir / "fonts" / "Inter.ttf").write_bytes(b"fake")
-    (cfg_dir / "logo.png").write_bytes(b"fake")
+    (cfg_dir / "logo.png").write_bytes(PNG_1X1)
     raw = tmp_path / "raw"; raw.mkdir()
-    env = tmp_path / ".env"
-    env.write_text(f"DB_PATH={tmp_path/'t.db'}\nASSETS_RAW_DIR={raw}\n"
-                   f"ASSETS_PROCESSED_DIR={tmp_path/'proc'}\n")
-    return load_config(env_path=env, config_dir=cfg_dir)
+    # setenv, not a .env file: load_dotenv would leak these paths into the next test
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("ASSETS_RAW_DIR", str(raw))
+    monkeypatch.setenv("ASSETS_PROCESSED_DIR", str(tmp_path / "proc"))
+    return load_config(env_path=tmp_path / ".env", config_dir=cfg_dir)
 
 
 def test_process_video(cfg):
@@ -74,20 +81,20 @@ def test_process_video(cfg):
     for r in rows:
         assert r["status"] == "processed"
         assert Path(r["processed_path"]).exists()
+        # exactly one picture, i.e. the overlays are on the stream people see
+        streams = run_ffprobe_json(r["processed_path"])["streams"]
+        assert [s["codec_type"] for s in streams] == ["video"]
 
 
 def test_process_image_becomes_video(cfg):
     # 1x1 png → must become ~8s video (D11)
-    (cfg.assets_raw_dir / "i.png").write_bytes(
-        bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-                      "0000000d49444154789c6360000002000154a24f890000000049454e44ae426082"))
+    (cfg.assets_raw_dir / "i.png").write_bytes(PNG_1X1)
     ingest(cfg.assets_raw_dir, cfg.db_path, PLATFORMS)
     ok, fail = process_pending(cfg)
     assert ok >= 2 and fail == 0
     conn = connect(cfg.db_path)
     p = conn.execute("SELECT processed_path FROM targets LIMIT 1").fetchone()[0]
     conn.close()
-    from src.process.ffmpeg import probe_video
     info = probe_video(p)
     assert 7.0 <= info["duration"] <= 9.0
 

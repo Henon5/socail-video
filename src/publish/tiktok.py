@@ -2,7 +2,8 @@
 
 VERIFY against docs/API_CONSTRAINTS.md before live use:
   * OAuth access token + refresh token flow.
-  * Init endpoint: POST /v2/post/publish/video/init/
+  * Init endpoint: POST /v2/post/publish/inbox/video/init/ (draft)
+    or /v2/post/publish/video/init/ (direct)
   * Upload: PUT to returned upload_url with Content-Range.
   * Mode: draft (Upload-to-inbox) requires 'upload' scope; direct post
     requires audit + 'video.publish' scope. Default mode=draft.
@@ -53,17 +54,8 @@ class TikTokPublisher(Publisher):
             return PublishResult(ok=True, platform_post_id=f"DRYRUN-TT-{idempotency_key[:8]}")
 
         size = media_path.stat().st_size
-        privacy = "SELF_ONLY" if self.mode == "draft" else "PUBLIC_TO_EVERYONE"
-
+        init_url = f"{_TT_API}/v2/post/publish/inbox/video/init/"
         init_body = {
-            "post_info": {
-                "title": caption[:2200],
-                "privacy_level": privacy,
-                "disable_duet": False,
-                "disable_comment": False,
-                "disable_stitch": False,
-                "video_cover_timestamp_ms": 1000,
-            },
             "source_info": {
                 "source": "FILE_UPLOAD",
                 "video_size": size,
@@ -71,6 +63,16 @@ class TikTokPublisher(Publisher):
                 "total_chunk_count": 1,
             },
         }
+        if self.mode == "direct":   # a draft takes the file only; you add the rest in TikTok
+            init_url = f"{_TT_API}/v2/post/publish/video/init/"
+            init_body["post_info"] = {
+                "title": caption[:2200],
+                "privacy_level": "PUBLIC_TO_EVERYONE",
+                "disable_duet": False,
+                "disable_comment": False,
+                "disable_stitch": False,
+                "video_cover_timestamp_ms": 1000,
+            }
 
         headers = {
             "Authorization": f"Bearer {self.access_token}",
@@ -79,7 +81,7 @@ class TikTokPublisher(Publisher):
 
         try:
             init_resp = requests.post(
-                f"{_TT_API}/v2/post/publish/video/init/",
+                init_url,
                 json=init_body, headers=headers, timeout=_TIMEOUT,
             )
         except requests.RequestException as e:

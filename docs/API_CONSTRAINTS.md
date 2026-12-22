@@ -19,6 +19,6 @@
 ## Code assumptions to verify
 
 - `src/publish/facebook.py` — endpoint `/{page_id}/videos`, `source` field name, `description` field
-- `src/publish/tiktok.py` — endpoints `/v2/post/publish/video/init/` + PUT upload_url + privacy_level values
+- `src/publish/tiktok.py` — endpoints `/v2/post/publish/inbox/video/init/` (draft), `/v2/post/publish/video/init/` (direct) + PUT upload_url + privacy_level values
 - `config/profiles.yaml` — every value marked "verify"
 - Rate limiting: `POLL_SECONDS` and MAX_ATTEMPTS in `src/scheduler/queue.py`

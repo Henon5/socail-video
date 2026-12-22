@@ -15,7 +15,7 @@ def escape_path_for_filter(p: str | Path) -> str:
     """Absolute path for fontfile=/subtitles=. Escape ':' (Windows C\\:) and '."""
     s = str(Path(p).resolve()).replace("\\", "/")
     s = s.replace(":", "\\:")
-    return s.replace("'", "'\\''")
+    return s.replace("'", "'\\\\\\''")  # unescaped twice: filtergraph, then option
 
 
 def _ass_ts(ms: int) -> str:
@@ -74,7 +74,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Ticker,DejaVu Sans,{font_size},{primary},&H000000FF,{outline},{bg},0,0,0,0,100,100,0,0,3,2,0,2,0,0,120,1
+Style: Ticker,Inter,{font_size},{primary},&H000000FF,{outline},{bg},0,0,0,0,100,100,0,0,3,2,0,2,0,0,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

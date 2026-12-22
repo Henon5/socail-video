@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..db import connect
+from ..scheduler.state import transition
 from .ffmpeg import FFmpegError, probe_video, run_ffmpeg
 from .overlay import build_ass_ticker, escape_path_for_filter
 from .profiles import resolve_profile
@@ -15,6 +16,9 @@ from .profiles import resolve_profile
 log = logging.getLogger(__name__)
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+# Config names the encoder; ffprobe reports the codec it produces.
+ENCODER_CODEC = {"libx264": "h264", "libx265": "hevc"}
 
 
 @dataclass
@@ -65,7 +69,9 @@ def process_target(cfg: Config, target_id: int, source_path: str, platform: str)
     is_image = src.suffix.lower() in IMAGE_EXTS
     if is_image:
         dur = 8.0
-        inputs = ["-loop", "1", "-t", f"{dur}", "-i", str(src)]
+        # Without the first two flags FFmpeg re-reads a broken picture until the timeout.
+        inputs = ["-xerror", "-fflags", "+noparse+nofillin",
+                  "-loop", "1", "-t", f"{dur}", "-i", str(src)]
     else:
         inputs = ["-i", str(src)]
         try:
@@ -77,7 +83,7 @@ def process_target(cfg: Config, target_id: int, source_path: str, platform: str)
     filters: list[str] = []
     chain: list[str] = []
 
-    base = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    base = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]"
     chain.append(base)
     last = "[v0]"
 
@@ -94,7 +100,9 @@ def process_target(cfg: Config, target_id: int, source_path: str, platform: str)
             ticker_text, ass_path, dur,
             video_width=w, video_height=h,
         )
-        chain.append(f"{last}subtitles='{escape_path_for_filter(ass_path)}'[v2]")
+        font_path = cfg.overlays.get("font_path")
+        fontsdir = f":fontsdir='{escape_path_for_filter(Path(font_path).parent)}'" if font_path else ""
+        chain.append(f"{last}subtitles='{escape_path_for_filter(ass_path)}'{fontsdir}[v2]")
         last = "[v2]"
 
     chain.append(f"{last}format={prof.pixel_format}[vout]")
@@ -132,8 +140,9 @@ def process_target(cfg: Config, target_id: int, source_path: str, platform: str)
         violations.append(f"duration {info['duration']:.2f}s > max {prof.max_duration_sec}")
     if info["size_bytes"] > prof.max_size_mb * 1024 * 1024:
         violations.append(f"size {info['size_bytes']} > {prof.max_size_mb}MB")
-    if info["codec"] != prof.video_codec:
-        violations.append(f"codec {info['codec']} != {prof.video_codec}")
+    codec = ENCODER_CODEC.get(prof.video_codec, prof.video_codec)
+    if info["codec"] != codec:
+        violations.append(f"codec {info['codec']} != {codec}")
 
     if violations:
         return ProcessResult(target_id, False, error="; ".join(violations))
@@ -153,22 +162,13 @@ def process_pending(cfg: Config) -> tuple[int, int]:
 
         for r in rows:
             res = process_target(cfg, r["tid"], r["source_path"], r["platform"])
-            with conn:
-                if res.ok:
-                    conn.execute(
-                        "UPDATE targets SET processed_path=?, status='processed', "
-                        "updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                        (res.processed_path, r["tid"]),
-                    )
-                    ok += 1
-                else:
-                    conn.execute(
-                        "UPDATE targets SET status='dead', "
-                        "updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                        (r["tid"],),
-                    )
-                    log.error("target %s failed: %s", r["tid"], res.error)
-                    fail += 1
+            if res.ok:
+                transition(conn, r["tid"], "processed", processed_path=res.processed_path)
+                ok += 1
+            else:
+                transition(conn, r["tid"], "dead", error=res.error)
+                log.error("target %s failed: %s", r["tid"], res.error)
+                fail += 1
     finally:
         conn.close()
     return ok, fail

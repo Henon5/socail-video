@@ -19,7 +19,8 @@ def run_ffmpeg(args: list[str], timeout: int = 600) -> None:
     cmd = [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *args]
     log.info("ffmpeg %s", " ".join(args))
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=timeout)
     except FileNotFoundError as e:
         raise FFmpegError("ffmpeg not found (bundle missing, not on PATH)") from e
     except subprocess.TimeoutExpired as e:
@@ -32,7 +33,8 @@ def run_ffprobe_json(path: str | Path, timeout: int = 60) -> dict:
     cmd = [ffprobe_exe(), "-v", "error", "-print_format", "json",
            "-show_format", "-show_streams", str(path)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=timeout)
     except FileNotFoundError as e:
         raise FFmpegError("ffprobe not found") from e
     if proc.returncode != 0:

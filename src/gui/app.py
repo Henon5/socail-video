@@ -12,10 +12,11 @@ from tkinter import messagebox, ttk
 
 from .. import paths
 from ..config import ConfigError, load_config
-from ..db import connect
+from ..db import connect, init_schema
 from ..ingest.watcher import ingest
 from ..process.pipeline import process_pending
 from ..publish.factory import build_publishers
+from ..run_pipeline import _setup_logging
 from ..scheduler.queue import run_due_jobs, schedule_pending
 
 PLATFORMS = ("facebook", "tiktok")
@@ -59,10 +60,14 @@ class MediaBeeApp(tk.Tk):
             raise SystemExit(1)
 
         self.db_path = self.cfg.db_path
+        conn = connect(self.db_path)
+        init_schema(conn)   # the tabs read these tables before the first run
+        conn.close()
         self.log_path = paths.LOGS_DIR / "pipeline.log"
 
         self.daemon_thread: threading.Thread | None = None
         self.daemon_stop = threading.Event()
+        self.refresh_timer: str | None = None
 
         self._build_toolbar()
         self._build_tabs()
@@ -152,7 +157,7 @@ class MediaBeeApp(tk.Tk):
             self.after(0, lambda: self.status.config(text="Pass complete"))
         except Exception as e:
             logging.exception("pass failed")
-            self.after(0, lambda: self.status.config(text=f"Error: {e}"))
+            self.after(0, lambda e=e: self.status.config(text=f"Error: {e}"))
 
     def _one_pass(self) -> None:
         publishers = build_publishers(self.cfg)
@@ -218,6 +223,8 @@ class MediaBeeApp(tk.Tk):
     # ---------- refresh ----------
 
     def _refresh(self) -> None:
+        if self.refresh_timer:   # called by a button: don't start a second timer
+            self.after_cancel(self.refresh_timer)
         try:
             self._refresh_status()
             self._refresh_queue()
@@ -225,7 +232,7 @@ class MediaBeeApp(tk.Tk):
             self._refresh_logs()
         except Exception:
             logging.exception("refresh failed")
-        self.after(self.REFRESH_MS, self._refresh)
+        self.refresh_timer = self.after(self.REFRESH_MS, self._refresh)
 
     def _refresh_status(self) -> None:
         conn = connect(self.db_path)
@@ -268,10 +275,14 @@ class MediaBeeApp(tk.Tk):
             ).fetchall()
         finally:
             conn.close()
-        self.failures_tree.delete(*self.failures_tree.get_children())
+        tree = self.failures_tree
+        selected = {str(tree.item(i, "values")[0]) for i in tree.selection()}
+        tree.delete(*tree.get_children())
         for r in rows:
-            self.failures_tree.insert("", "end",
+            item = tree.insert("", "end",
                 values=(r[0], r[1], r[2], str(r[3])[:200]))
+            if str(r[0]) in selected:   # keep it selected for "Retry Selected"
+                tree.selection_add(item)
 
     def _refresh_logs(self) -> None:
         content = _tail(self.log_path)
@@ -283,8 +294,7 @@ class MediaBeeApp(tk.Tk):
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    _setup_logging(paths.LOGS_DIR)   # the Logs tab reads this file
     app = MediaBeeApp()
     app.mainloop()
     return 0
