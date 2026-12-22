@@ -1,0 +1,81 @@
+# config/profiles.yaml
+# Per-platform output profiles. Drives both FFmpeg encoding AND post-hoc validation.
+# All values must be re-verified against docs/API_CONSTRAINTS.md in Phase 0b.
+# Values below are STARTING POINTS, not gospel — confirm before Gate 2.
+
+defaults:
+  video_codec: libx264
+  audio_codec: aac
+  pixel_format: yuv420p
+  fps: 30
+  preset: medium
+  crf: 23
+
+platforms:
+  facebook:
+    # Target: Facebook Page feed / Reels. Verify both endpoints in Phase 0b.
+    feed:
+      aspect: "16:9"            # or 1:1 / 4:5 — confirm current best practice
+      resolution: "1280x720"
+      max_duration_sec: 240     # verify
+      max_size_mb: 1024         # verify
+      image_formats: [jpg, png]
+      video_formats: [mp4, mov]
+    reels:
+      aspect: "9:16"
+      resolution: "1080x1920"
+      max_duration_sec: 90      # verify
+      max_size_mb: 1024
+      video_formats: [mp4, mov]
+
+  tiktok:
+    # Target: Content Posting API. Draft vs Direct is a publish-time flag, not a profile.
+    video:
+      aspect: "9:16"
+      resolution: "1080x1920"
+      min_duration_sec: 3       # verify
+      max_duration_sec: 600     # verify (varies by account)
+      max_size_mb: 500          # verify
+      video_formats: [mp4, mov, webm]
+    image_to_video:
+      enabled: true             # D5: synthesize video for still images
+      duration_sec: 8
+      ken_burns: true
+      fps: 30
+
+overlays:
+  # Paths are relative to this config/ directory; src/config.py makes them absolute.
+  font_path: "fonts/Inter.ttf"  # bundled (D10)
+  logo:
+    path: "logo.png"
+    position: "top-right"       # top-left | top-right | bottom-left | bottom-right
+    scale_width: 120
+    opacity: 0.9
+  caption:
+    position: "center"
+    font_size: 48
+    color: "white"
+    box: true
+    box_color: "black@0.5"
+  ticker:
+    mode: "ass"                 # ass | drawtext   (D6: prefer ass)
+    position: "bottom"
+    font_size: 32
+    color: "white"
+    box_color: "black@0.7"
+    scroll_speed_px_per_sec: 120
+
+captions:
+  # Templates; {placeholders} filled from asset metadata / operator input.
+  facebook:
+    default: "{caption}"
+  tiktok:
+    default: "{caption} #fyp #viral"   # keep under platform limit; verify in 0b
+
+validation:
+  # Post-process ffprobe checks. Any mismatch = hard fail (no silent output).
+  fail_on_mismatch: true
+  check_codec: true
+  check_duration: true
+  check_resolution: true
+  check_size: true

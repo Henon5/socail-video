@@ -1,0 +1,11 @@
+.env
+/assets/*
+/logs/*
+*.db
+__pycache__
+
+build/
+dist/
+vendor/ffmpeg/ffmpeg.exe
+vendor/ffmpeg/ffprobe.exe
+vendor/ffmpeg/_download.*
