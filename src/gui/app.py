@@ -67,6 +67,7 @@ class MediaBeeApp(tk.Tk):
 
         self.daemon_thread: threading.Thread | None = None
         self.daemon_stop = threading.Event()
+        self.pass_lock = threading.Lock()   # two passes at once would write the same video files
         self.refresh_timer: str | None = None
 
         self._build_toolbar()
@@ -161,10 +162,11 @@ class MediaBeeApp(tk.Tk):
 
     def _one_pass(self) -> None:
         publishers = build_publishers(self.cfg)
-        s = ingest(self.cfg.assets_raw_dir, self.cfg.db_path, PLATFORMS)
-        ok, fail = process_pending(self.cfg)
-        scheduled = schedule_pending(self.cfg)
-        pub_ok, pub_fail = run_due_jobs(self.cfg, publishers)
+        with self.pass_lock:
+            s = ingest(self.cfg.assets_raw_dir, self.cfg.db_path, PLATFORMS)
+            ok, fail = process_pending(self.cfg)
+            scheduled = schedule_pending(self.cfg)
+            pub_ok, pub_fail = run_due_jobs(self.cfg, publishers)
         logging.getLogger("gui").info(
             "%s | processed %s ok %s fail | scheduled %s | published %s fail %s",
             s, ok, fail, scheduled, pub_ok, pub_fail,
