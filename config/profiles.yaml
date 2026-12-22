@@ -44,6 +44,7 @@ platforms:
       fps: 30
 
 overlays:
+  # Facebook only: TikTok forbids added logos and text (D12).
   # Paths are relative to this config/ directory; src/config.py makes them absolute.
   font_path: "fonts/Inter.ttf"  # bundled (D10)
   logo:

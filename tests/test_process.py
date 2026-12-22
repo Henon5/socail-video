@@ -84,6 +84,13 @@ def test_process_video(cfg):
         # exactly one picture, i.e. the overlays are on the stream people see
         streams = run_ffprobe_json(r["processed_path"])["streams"]
         assert [s["codec_type"] for s in streams] == ["video"]
+        # D12: logo above and ticker below the clip on Facebook, plain black on TikTok
+        frame = subprocess.run([
+            "ffmpeg", "-v", "error", "-ss", "1", "-i", r["processed_path"],
+            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-",
+        ], check=True, capture_output=True).stdout
+        above, below = frame[:540 * 300], frame[-540 * 300:]
+        assert [max(above) > 50, max(below) > 50] == [r["platform"] == "facebook"] * 2
 
 
 def test_process_image_becomes_video(cfg):

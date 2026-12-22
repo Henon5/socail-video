@@ -16,6 +16,7 @@
 | D9  | `idempotency_key = sha256(content_hash + ":" + platform)`, UNIQUE | Deterministic across retries; makes duplicate job creation impossible at the DB level. | ✅ Final | 2026-12-22 |
 | D10 | **Bundled font** in `/config/fonts`, absolute path in `drawtext` | System font lookup is the #1 silent `drawtext` failure. Escape `:` (Windows `C\:`). | ✅ Final | 2026-12-22 |
 | D11 | **Always convert stills to video** — 8s, both platforms | One pipeline, one validation path, ticker always scrolls. 8s video auto-plays inline on both surfaces. Per-surface image posts can be added later without breaking this. | ✅ Final | 2026-12-22 |
+| D12 | **No logo or ticker on TikTok**, Facebook only | TikTok's Content Sharing Guidelines forbid apps from adding a logo, watermark or promotional text; it can delete the posts and disable the account. Narrows D6 and D11: the ticker scrolls on Facebook only. Stills still become 8s video on both. | ✅ Final | 2026-12-22 |
 
 ## Notes on the TikTok nuance (D2/D3)
 

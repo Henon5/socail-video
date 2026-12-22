@@ -66,6 +66,9 @@ def process_target(cfg: Config, target_id: int, source_path: str, platform: str)
 
     ticker_text = _format_ticker(cfg.captions.get("ticker", {}).get("default", ""), target_id)
 
+    if platform == "tiktok":   # D12: TikTok forbids logos and promotional text added by apps
+        logo_path, ticker_text = None, ""
+
     is_image = src.suffix.lower() in IMAGE_EXTS
     if is_image:
         dur = 8.0
